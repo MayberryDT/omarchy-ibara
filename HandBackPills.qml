@@ -58,7 +58,8 @@ Item {
             size: "small"
             focusable: false
             blocked: root.service.mutating || pill.answering || (pill.canFinish && pill.question.unreachable === true)
-            tooltipText: "Ctrl+Alt+Shift+H in the viewer · Hand Back"
+            // No in-window tooltip: the 38px PanelWindow clamps ToolTip popups directly over the button.
+            tooltipText: ""
             onClicked: if (!blocked) {
               if (pill.canFinish) root.service.answerAndHandBack(pill.question.ref, pill.options.length ? String(pill.options[0]) : "Done")
               else root.service.handBackFor(pill.modelData)

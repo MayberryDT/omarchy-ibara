@@ -73,15 +73,30 @@ BorderSurface {
   Accessible.onPressAction: if (enabled && !blocked) clicked()
   onActiveFocusChanged: if (activeFocus) Reveal.reveal(root); else pointerFocused = false
 
+  property bool tipReady: false
+  Timer {
+    id: tipTimer
+    interval: 400
+    running: root.tooltipText !== "" && mouseArea.containsMouse && !mouseArea.pressed && !root.tipReady
+    onTriggered: root.tipReady = true
+  }
+  Connections {
+    target: mouseArea
+    function onContainsMouseChanged() { if (!mouseArea.containsMouse) root.tipReady = false }
+    function onPressedChanged() { if (mouseArea.pressed) root.tipReady = false }
+  }
+  onTooltipTextChanged: if (tooltipText === "") tipReady = false
+
   Loader {
-    active: root.tooltipText !== "" && mouseArea.containsMouse
+    active: root.tooltipText !== "" && mouseArea.containsMouse && !mouseArea.pressed && root.tipReady
     sourceComponent: ToolTip {
       id: tip
       readonly property var borderSpec: Border.localOrSurfaceSpec("tooltip", "border", Color.tooltip.border, Color.tooltip.border, Math.max(1, Style.normalBorderWidth))
       parent: root
       visible: true
+      enabled: false
+      closePolicy: Popup.NoAutoClose
       text: root.tooltipText
-      delay: 400
       padding: 0
       background: BorderSurface {
         color: Color.tooltip.background
