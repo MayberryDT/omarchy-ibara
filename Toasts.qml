@@ -248,10 +248,8 @@ FocusScope {
   Component {
     id: loginToast
     LoginCard {
-      life: 15000
-      expireAsDismiss: false
+      life: 0
       dismissable: true
-      onExpired: if (root.host) root.host.expireLoginToast(parent.key)
       onDismissed: if (root.host) root.host.dismissToast(parent.key)
       readonly property string refKey: parent ? parent.ref : ""
       service: root.service

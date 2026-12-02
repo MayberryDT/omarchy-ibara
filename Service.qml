@@ -148,6 +148,7 @@ Item {
     for (var id in sessions) if (!sameValue(sessions[id] && sessions[id].waiting || null, waiting[id] || null)) { publishSessions(sessions); return }
   }
   onApprovalsChanged: Qt.callLater(root.republishWaiting)
+  onLoginsChanged: Qt.callLater(root.republishWaiting)
   onQuestionsChanged: Qt.callLater(root.republishWaiting)
   readonly property var fleetCounts: StatusModel.fleetCounts(computers)
   // The build most of the fleet runs; a computer on another one says so (StatusModel.driftWords).
