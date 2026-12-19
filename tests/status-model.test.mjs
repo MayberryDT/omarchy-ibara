@@ -9,7 +9,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = fs.readFileSync(path.join(root, 'StatusModel.js'), 'utf8').replace('.pragma library', '');
 const context = { console };
 vm.createContext(context);
-vm.runInContext(source + '\nthis.StatusModel = { clip, titleCase, parseEnvelope, taskTitle, taskRuns, accessDenied, evidenceLines, procedureLines, fleetState, fleetStateLabel, fleetActor, healthLines, fleetCounts, activityLine, decorateSession, isoMs, plainError, awayView, attentionView, approvalNoticeBody, standingToasts, toastLayout, needsYouView, problemSince, lastingProblems, pauseAction, whoCanUse, peopleAndAgents, loginDecisions, loginAnswerWords, loginRejectedFresh, loginRowsView, PROBLEM_AFTER_MS };', context);
+vm.runInContext(source + '\nthis.StatusModel = { clip, titleCase, parseEnvelope, taskTitle, taskRuns, accessDenied, evidenceLines, procedureLines, fleetState, fleetStateLabel, fleetActor, healthLines, fleetCounts, activityLine, decorateSession, isoMs, plainError, awayView, attentionView, approvalNoticeBody, standingToasts, toastLayout, needsYouView, problemSince, lastingProblems, pauseAction, whoCanUse, peopleAndAgents, loginDecisions, loginAnswerWords, loginRejectedFresh, loginRowsView, systemMetrics, tagList, laneSummary, PROBLEM_AFTER_MS };', context);
 const M = context.StatusModel;
 
 test('evidence keeps execution, checks, unknown effects and original delivery separate', () => {
@@ -574,4 +574,94 @@ test('login rows keep known rules and results with their dates, sorted by site',
     { site: 'github.com', rule: 'allow', all_rule: 'allow', last_result: 'odd', last_result_at_ms: 9 }, { site: 'usps.com', rule: 'ask', last_result: null, last_result_at_ms: null }], denied_all: ['chase.com', 'not a site'] });
   assert.deepEqual(JSON.parse(JSON.stringify(view.rows.map(r => [r.site, r.rule, r.lastResult, r.lastResultAt]))), [['github.com', 'allow', '', 0], ['irs.gov', 'ask', 'worked', 7], ['usps.com', 'ask', '', 0]]);
   assert.deepEqual(Array.from(view.deniedAll), ['chase.com']);
+});
+
+// Live hardware & load telemetry on wall cards and detail views (Phase 1).
+// Failure cases:
+// 1. An older daemon without `system` throws or renders NaN/undefined.
+// 2. Missing GPU or malformed numbers show broken text instead of cleanly omitting GPU/watts.
+// 3. Disk warning or high load is missed, or valid GPU/VRAM/watts telemetry is dropped.
+test("systemMetrics degrades cleanly for older daemons and formats live telemetry accurately", () => {
+  assert.equal(M.systemMetrics(null).available, false);
+  assert.equal(M.systemMetrics({}).available, false);
+  assert.equal(M.systemMetrics({ system: { cpu_pct: "bad", ram_used_mib: -5, ram_total_mib: 0 } }).available, false);
+
+  const noGpu = M.systemMetrics({
+    system: {
+      cpu_pct: 42,
+      cpu_cores: 16,
+      load_1m: 4.2,
+      ram_used_mib: 16384,
+      ram_total_mib: 65536,
+      disk_free_gib: 196,
+      disk_used_pct: 80,
+      gpu: null,
+      watts: null,
+      headroom: 68,
+    },
+  });
+  assert.equal(noGpu.available, true);
+  assert.equal(noGpu.cpuPct, 42);
+  assert.equal(noGpu.ramPct, 25);
+  assert.equal(noGpu.gpu, null);
+  assert.equal(noGpu.diskWarning, false);
+  assert.match(noGpu.compactLine, /CPU 42%/);
+  assert.match(noGpu.compactLine, /RAM 16\/64G/);
+  assert.doesNotMatch(noGpu.compactLine, /NaN|undefined|GPU/);
+
+  const withGpu = M.systemMetrics({
+    system: {
+      cpu_pct: 91,
+      cpu_cores: 24,
+      load_1m: 18.5,
+      ram_used_mib: 49152,
+      ram_total_mib: 65536,
+      disk_free_gib: 8,
+      disk_used_pct: 94,
+      gpu: { name: "RTX 4090", util_pct: 64, vram_used_mib: 9216, vram_total_mib: 24576, watts: 285, temp_c: 68 },
+      watts: 340,
+      temp_c: 72,
+      headroom: 14,
+    },
+  });
+  assert.equal(withGpu.available, true);
+  assert.equal(withGpu.diskWarning, true);
+  assert.equal(withGpu.gpu.utilPct, 64);
+  assert.equal(withGpu.watts, 340);
+  assert.match(withGpu.compactLine, /GPU 64%/);
+  assert.match(withGpu.compactLine, /340W/);
+});
+
+// Dual-lane summary and role tags (Phases 2 & 3).
+// Failure cases:
+// 1. Older daemon without `lanes` or `tags` throws or shows bogus compute slot counts.
+// 2. Compute lane disabled (max=0) clutters cards with a "0/0" compute badge.
+// 3. Active desktop + compute tasks fail to report distinct lane state and task list.
+test("laneSummary and tagList handle older daemons, disabled compute, and active dual-lane slots", () => {
+  const legacy = M.laneSummary({});
+  assert.equal(legacy.computeEnabled, false);
+  assert.equal(legacy.computeBadge, "");
+  assert.deepEqual(Array.from(M.tagList({ tags: ["gpu", "", 42, "VIDEO", "gpu"] })), ["gpu", "video"]);
+
+  const dual = M.laneSummary({
+    lanes: {
+      desktop: { state: "person", holder: "You" },
+      compute: {
+        enabled: true,
+        active: 2,
+        max: 4,
+        available: 2,
+        tasks: [
+          { task_ref: "task_c1", title: "cargo build", principal: "tyler", active_jobs: 1 },
+          { task_ref: "task_c2", title: "blender render", principal: "tyler", active_jobs: 1 },
+        ],
+      },
+    },
+  });
+  assert.equal(dual.desktopLabel, "You");
+  assert.equal(dual.computeEnabled, true);
+  assert.equal(dual.computeActive, 2);
+  assert.equal(dual.computeMax, 4);
+  assert.equal(dual.computeBadge, "Compute 2/4");
+  assert.equal(dual.computeTasks.length, 2);
 });

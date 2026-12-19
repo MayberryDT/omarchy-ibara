@@ -83,7 +83,7 @@ Item {
   }
   readonly property real cardGap: Style.space(10)
   // Under a card's picture: its name and its activity line.
-  readonly property real cardTextHeight: Style.space(48)
+  readonly property real cardTextHeight: Style.space(64)
   // The grid: two to five columns, each at least 300 wide.
   readonly property int gridColumns: Math.max(2, Math.min(5, Math.floor((body.width + cardGap) / Style.space(300))))
   readonly property real gridCardWidth: Math.floor((body.width + cardGap) / gridColumns) - cardGap
@@ -889,6 +889,7 @@ Item {
             }
             // The step the agent is on, while it works, sliding up over the last; otherwise the activity line.
             SlideText {
+              id: activitySlide
               readonly property var step: cell.fleetState === "working" && cell.computer && cell.computer.active_task ? cell.computer.active_task.last_step : null
               readonly property string stepText: step ? String(step.summary || "") : ""
               anchors.top: nameText.bottom
@@ -900,6 +901,42 @@ Item {
               text: stepText ? root.tokens.stepMarkup(step, false) : root.tokens.activityMarkup(cell.computer, root.service ? root.service.nowMs : 0)
               color: root.tokens.foreground
               size: Style.font.bodySmall
+            }
+            // Live hardware/load & dual-lane compute strip fed by existing operator_status poll.
+            Item {
+              readonly property var metrics: StatusModel.systemMetrics(cell.computer)
+              readonly property var laneInfo: StatusModel.laneSummary(cell.computer)
+              readonly property var tags: StatusModel.tagList(cell.computer)
+              visible: cell.fleetState !== "offline" && (metrics.available || laneInfo.computeEnabled || tags.length > 0)
+              anchors.top: activitySlide.bottom
+              anchors.topMargin: Style.space(2)
+              anchors.left: parent.left
+              anchors.right: parent.right
+              height: Style.space(16)
+              Copy {
+                id: telemetryLine
+                anchors.left: parent.left
+                anchors.right: computePill.visible ? computePill.left : parent.right
+                anchors.rightMargin: computePill.visible ? Style.space(6) : 0
+                anchors.verticalCenter: parent.verticalCenter
+                text: parent.metrics.available ? parent.metrics.compactLine
+                  : (parent.tags.length > 0 ? parent.tags.slice(0, 3).join(" · ") : "")
+                color: parent.metrics.diskWarning ? root.tokens.textTint(root.tokens.attentionColor) : root.tokens.dim
+                font.pixelSize: Style.font.caption
+                wrapMode: Text.NoWrap
+                elide: Text.ElideRight
+              }
+              Copy {
+                id: computePill
+                visible: parent.laneInfo.computeEnabled
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                text: parent.laneInfo.computeBadge
+                color: parent.laneInfo.computeActive > 0 ? Color.accent : root.tokens.dim
+                font.pixelSize: Style.font.caption
+                font.bold: parent.laneInfo.computeActive > 0
+                wrapMode: Text.NoWrap
+              }
             }
           }
           Rectangle {

@@ -1466,3 +1466,117 @@ function dropMessage(drop, label) {
   if (!failed.length) return "Sent " + (drop.sent === 1 && total === 1 ? drop.files[0].name : drop.sent + (drop.sent === 1 ? " file" : " files")) + " to " + label + "."
   return (drop.sent ? "Sent " + drop.sent + " of " + total + ". " : "") + failed.map(function(f) { return (f.name ? f.name + " wasn't sent: " : "") + f.message }).join(" ")
 }
+
+
+// Live hardware & load telemetry from ibarad `operator_status.system` (Phase 1).
+// Older daemons omit `system`; return `{ available: false }` cleanly without NaN.
+function systemMetrics(session) {
+  var sys = asObject(asObject(session).system)
+  var cpu = Number(sys.cpu_pct)
+  var ramTotal = Number(sys.ram_total_mib)
+  var ramUsed = Number(sys.ram_used_mib)
+  if (!isFinite(cpu) || cpu < 0 || !isFinite(ramTotal) || ramTotal <= 0 || !isFinite(ramUsed) || ramUsed < 0) {
+    return { available: false, cpuPct: 0, ramPct: 0, ramUsedGb: 0, ramTotalGb: 0, diskFreeGb: null, diskUsedPct: null, diskWarning: false, gpu: null, watts: null, tempC: null, headroom: null, compactLine: "" }
+  }
+  var cpuPct = Math.max(0, Math.min(100, Math.round(cpu)))
+  var ramPct = Math.max(0, Math.min(100, Math.round((Math.min(ramUsed, ramTotal) / ramTotal) * 100)))
+  var ramUsedGb = Math.round(ramUsed / 1024)
+  var ramTotalGb = Math.round(ramTotal / 1024)
+  var diskFreeGb = typeof sys.disk_free_gib === "number" && isFinite(sys.disk_free_gib) && sys.disk_free_gib >= 0 ? Math.round(sys.disk_free_gib) : null
+  var diskUsedPct = typeof sys.disk_used_pct === "number" && isFinite(sys.disk_used_pct) && sys.disk_used_pct >= 0 ? Math.min(100, Math.round(sys.disk_used_pct)) : null
+  var diskWarning = (diskUsedPct !== null && diskUsedPct >= 90) || (diskFreeGb !== null && diskFreeGb < 10)
+
+  var gpuRaw = sys.gpu && typeof sys.gpu === "object" && !Array.isArray(sys.gpu) ? sys.gpu : null
+  var gpu = null
+  if (gpuRaw && typeof gpuRaw.name === "string" && gpuRaw.name.trim() !== "") {
+    var gUtil = Number(gpuRaw.util_pct)
+    var vUsed = Number(gpuRaw.vram_used_mib)
+    var vTotal = Number(gpuRaw.vram_total_mib)
+    gpu = {
+      name: clip(gpuRaw.name, 48),
+      utilPct: isFinite(gUtil) && gUtil >= 0 ? Math.min(100, Math.round(gUtil)) : 0,
+      vramUsedGb: isFinite(vUsed) && vUsed >= 0 ? Math.round(vUsed / 1024) : 0,
+      vramTotalGb: isFinite(vTotal) && vTotal >= 0 ? Math.round(vTotal / 1024) : 0,
+      watts: typeof gpuRaw.watts === "number" && isFinite(gpuRaw.watts) && gpuRaw.watts >= 0 ? Math.round(gpuRaw.watts) : null,
+      tempC: typeof gpuRaw.temp_c === "number" && isFinite(gpuRaw.temp_c) && gpuRaw.temp_c >= 0 ? Math.round(gpuRaw.temp_c) : null
+    }
+  }
+  var watts = typeof sys.watts === "number" && isFinite(sys.watts) && sys.watts > 0 ? Math.round(sys.watts) : (gpu && gpu.watts ? gpu.watts : null)
+  var tempC = typeof sys.temp_c === "number" && isFinite(sys.temp_c) && sys.temp_c > 0 ? Math.round(sys.temp_c) : (gpu && gpu.tempC ? gpu.tempC : null)
+  var headroom = typeof sys.headroom === "number" && isFinite(sys.headroom) ? Math.max(0, Math.min(100, Math.round(sys.headroom))) : null
+
+  var parts = ["CPU " + cpuPct + "%", "RAM " + ramUsedGb + "/" + ramTotalGb + "G"]
+  if (gpu) parts.push("GPU " + gpu.utilPct + "%")
+  if (watts !== null) parts.push(watts + "W")
+  if (diskWarning && diskFreeGb !== null) parts.push("Disk " + diskFreeGb + "G free")
+
+  return {
+    available: true,
+    cpuPct: cpuPct,
+    cpuCores: typeof sys.cpu_cores === "number" && isFinite(sys.cpu_cores) ? Math.round(sys.cpu_cores) : 0,
+    ramPct: ramPct,
+    ramUsedGb: ramUsedGb,
+    ramTotalGb: ramTotalGb,
+    diskFreeGb: diskFreeGb,
+    diskUsedPct: diskUsedPct,
+    diskWarning: diskWarning,
+    gpu: gpu,
+    watts: watts,
+    tempC: tempC,
+    headroom: headroom,
+    compactLine: parts.join(" · ")
+  }
+}
+
+// Normalized capability role tags (Phase 2).
+function tagList(session) {
+  var raw = asObject(session).tags
+  if (!Array.isArray(raw)) return []
+  var out = []
+  for (var i = 0; i < raw.length; i++) {
+    if (typeof raw[i] !== "string") continue
+    var token = raw[i].trim().toLowerCase()
+    if (!token || token.length > 32 || !/^[a-z0-9_-]+$/.test(token)) continue
+    if (out.indexOf(token) === -1) out.push(token)
+    if (out.length >= 16) break
+  }
+  return out
+}
+
+// Desktop & compute lane summary (Phase 3). Backward-compatible with older daemons.
+function laneSummary(session) {
+  var lanes = asObject(asObject(session).lanes)
+  var desktop = asObject(lanes.desktop)
+  var compute = asObject(lanes.compute)
+  var dState = String(desktop.state || "")
+  var dLabel = dState === "person" ? "You" : dState === "agent" ? "Agent" : dState === "paused" ? "Paused" : dState === "free" ? "Free" : ""
+  var max = Number(compute.max)
+  var active = Number(compute.active)
+  var enabled = compute.enabled === true && isFinite(max) && max > 0
+  var cMax = enabled ? Math.round(max) : 0
+  var cActive = enabled && isFinite(active) && active >= 0 ? Math.round(active) : 0
+  var rawTasks = Array.isArray(compute.tasks) ? compute.tasks : []
+  var tasks = []
+  for (var i = 0; i < rawTasks.length; i++) {
+    var t = asObject(rawTasks[i])
+    if (!t.task_ref) continue
+    tasks.push({
+      task_ref: clip(t.task_ref, 128),
+      title: clip(t.title || t.task_ref, 120),
+      principal: clip(t.principal || "", 64),
+      agent: clip(t.agent || t.principal || "", 64),
+      active_jobs: typeof t.active_jobs === "number" && isFinite(t.active_jobs) ? Math.max(0, Math.round(t.active_jobs)) : 0
+    })
+  }
+  return {
+    desktopState: dState,
+    desktopLabel: dLabel,
+    computeEnabled: enabled,
+    computePaused: compute.paused === true,
+    computeActive: cActive,
+    computeMax: cMax,
+    computeAvailable: enabled && compute.paused !== true ? Math.max(0, cMax - cActive) : 0,
+    computeBadge: enabled ? ("Compute " + cActive + "/" + cMax) : "",
+    computeTasks: tasks
+  }
+}

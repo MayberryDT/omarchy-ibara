@@ -4308,7 +4308,12 @@ Item {
             version: StatusModel.clip(authenticated.version, 64),
             // Which build of that version, from a core that says (optional; "" otherwise).
             build: StatusModel.clip(authenticated.build, 64),
-            video: StatusModel.videoView(authenticated.video)
+            video: StatusModel.videoView(authenticated.video),
+            system: authenticated.system && typeof authenticated.system === "object" ? authenticated.system : null,
+            hardware: authenticated.hardware && typeof authenticated.hardware === "object" ? authenticated.hardware : null,
+            tags: Array.isArray(authenticated.tags) ? authenticated.tags : [],
+            t3_environment_id: authenticated.t3_environment_id ? StatusModel.clip(authenticated.t3_environment_id, 128) : "",
+            lanes: authenticated.lanes && typeof authenticated.lanes === "object" ? authenticated.lanes : null
           })
           publishSessions(statusSessions)
           // Back from Offline, its pictures are asked for at once too; otherwise a late picture keeps its backoff.
