@@ -82,6 +82,72 @@ Item {
       spacing: Style.space(16)
 
       Group {
+        id: hardwareLanesGroup
+        title: "Hardware and lanes"
+        readonly property var metrics: StatusModel.systemMetrics(root.computer)
+        readonly property var laneInfo: StatusModel.laneSummary(root.computer)
+        readonly property var tags: StatusModel.tagList(root.computer)
+        readonly property var hw: root.computer && root.computer.hardware ? root.computer.hardware : null
+        visible: metrics.available || laneInfo.computeEnabled || tags.length > 0 || !!(root.computer && root.computer.t3_environment_id)
+        Copy {
+          visible: hardwareLanesGroup.metrics.available
+          width: parent.width
+          text: hardwareLanesGroup.metrics.compactLine + (hardwareLanesGroup.metrics.headroom !== null ? " · Headroom " + hardwareLanesGroup.metrics.headroom + "%" : "")
+          font.pixelSize: Style.font.bodySmall
+          color: hardwareLanesGroup.metrics.diskWarning ? root.tokens.textTint(root.tokens.attentionColor) : root.tokens.foreground
+        }
+        Copy {
+          visible: !!(hardwareLanesGroup.metrics.gpu)
+          width: parent.width
+          text: hardwareLanesGroup.metrics.gpu
+            ? ("GPU: " + hardwareLanesGroup.metrics.gpu.name
+                + " · " + hardwareLanesGroup.metrics.gpu.utilPct + "%"
+                + (hardwareLanesGroup.metrics.gpu.vramTotalGb > 0 ? " · VRAM " + hardwareLanesGroup.metrics.gpu.vramUsedGb + "/" + hardwareLanesGroup.metrics.gpu.vramTotalGb + " GB" : "")
+                + (hardwareLanesGroup.metrics.gpu.tempC !== null ? " · " + hardwareLanesGroup.metrics.gpu.tempC + "°C" : ""))
+            : ""
+          font.pixelSize: Style.font.bodySmall
+          dimmed: true
+        }
+        Copy {
+          visible: !!(hardwareLanesGroup.hw && hardwareLanesGroup.hw.cpu_model)
+          width: parent.width
+          text: hardwareLanesGroup.hw && hardwareLanesGroup.hw.cpu_model
+            ? (String(hardwareLanesGroup.hw.cpu_model) + " (" + Number(hardwareLanesGroup.hw.cpu_cores || 0) + " threads)")
+            : ""
+          font.pixelSize: Style.font.caption
+          dimmed: true
+        }
+        Copy {
+          visible: hardwareLanesGroup.tags.length > 0 || !!(root.computer && root.computer.t3_environment_id)
+          width: parent.width
+          text: (hardwareLanesGroup.tags.length > 0 ? "Tags: " + hardwareLanesGroup.tags.join(", ") : "")
+            + (hardwareLanesGroup.tags.length > 0 && root.computer && root.computer.t3_environment_id ? " · " : "")
+            + (root.computer && root.computer.t3_environment_id ? "T3 Env: " + String(root.computer.t3_environment_id) : "")
+          font.pixelSize: Style.font.caption
+          dimmed: true
+        }
+        Copy {
+          visible: hardwareLanesGroup.laneInfo.desktopLabel !== "" || hardwareLanesGroup.laneInfo.computeEnabled
+          width: parent.width
+          text: "Desktop: " + (hardwareLanesGroup.laneInfo.desktopLabel || "Unknown")
+            + (hardwareLanesGroup.laneInfo.computeEnabled
+                ? (" · Compute: " + hardwareLanesGroup.laneInfo.computeActive + "/" + hardwareLanesGroup.laneInfo.computeMax + (hardwareLanesGroup.laneInfo.computePaused ? " (paused)" : " slots"))
+                : " · Compute: off (enable in Settings)")
+          font.pixelSize: Style.font.bodySmall
+        }
+        Repeater {
+          model: hardwareLanesGroup.laneInfo.computeTasks
+          delegate: Copy {
+            required property var modelData
+            width: parent ? parent.width : 0
+            text: "• " + String(modelData.title || modelData.task_ref) + " (" + String(modelData.agent || modelData.principal) + " · " + Number(modelData.active_jobs || 0) + " jobs)"
+            font.pixelSize: Style.font.caption
+            dimmed: true
+          }
+        }
+      }
+
+      Group {
         title: "Health and upkeep"
         Repeater {
           model: root.healthLines
